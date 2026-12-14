@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+staticfiles/
+.venv/
+venv/
+apps/*/migrations/*
+!apps/*/migrations/__init__.py

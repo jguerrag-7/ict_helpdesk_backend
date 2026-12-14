@@ -1,0 +1,2 @@
+.brand-logo { display:block; max-width:100%; width:min(100%, 560px); height:auto; object-fit:contain; }
+.app-icon { width:48px; height:48px; object-fit:contain; }
