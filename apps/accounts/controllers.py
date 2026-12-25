@@ -1,9 +1,11 @@
 from rest_framework import generics, mixins, status, viewsets
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from apps.accounts.filters import RoleOrderingFilter
 from apps.accounts.models import User
 from apps.accounts.policies import AccessPolicy
 from apps.accounts.serializers import (
@@ -88,8 +90,9 @@ class UserViewSet(
 ):
     """Permite a los supervisores administrar las cuentas y sus roles."""
 
-    queryset = User.objects.all()
+    queryset = User.objects.with_effective_role().prefetch_related("groups")
     default_roles = AccessPolicy.USER_MANAGE
+    filter_backends = (SearchFilter, RoleOrderingFilter)
     search_fields = ("email", "username", "first_name", "last_name")
     ordering_fields = ("email", "first_name", "last_name", "role", "date_joined")
     ordering = ("first_name", "last_name", "email")
@@ -98,7 +101,7 @@ class UserViewSet(
         queryset = super().get_queryset()
         role = self.request.query_params.get("role")
         if role:
-            queryset = queryset.filter(role=role)
+            queryset = queryset.filter(effective_role=role)
         return queryset
 
     def get_serializer_class(self):

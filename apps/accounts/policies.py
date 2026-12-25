@@ -13,10 +13,11 @@ class AccessPolicy:
 
     def __init__(self, user):
         self.user = user
+        self.role = user.role if user and user.is_authenticated else None
 
     def can(self, roles):
         """Indica si el rol de la persona está entre los roles recibidos."""
-        return bool(self.user and self.user.is_authenticated and self.user.role in roles)
+        return self.role is not None and self.role in roles
 
     def capabilities(self):
         """Devuelve las acciones permitidas para la persona, agrupadas por módulo."""

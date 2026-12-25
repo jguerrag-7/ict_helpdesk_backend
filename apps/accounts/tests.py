@@ -1,4 +1,7 @@
+from django.contrib.auth.models import Group
 from django.core.cache import cache
+from django.test import override_settings
+from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -139,3 +142,77 @@ class UserManagementTests(AccountFactoryMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.user.refresh_from_db()
         self.assertFalse(self.user.is_active)
+
+
+class RoleGroupTests(AccountFactoryMixin, APITestCase):
+    """Pruebas de que los roles son grupos de Django."""
+
+    def test_new_accounts_belong_to_the_role_group(self):
+        self.assertEqual([group.name for group in self.technician.groups.all()], ["Técnico"])
+        admin = User.objects.create_superuser("raiz", "raiz@test.local", PASSWORD)
+        self.assertEqual(admin.role, Role.SUPERVISOR)
+
+    def test_group_membership_controls_access(self):
+        self.user.groups.add(Group.objects.get(name="Supervisor"))
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.get("/api/users/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get("/api/menu/").data["role"], Role.SUPERVISOR)
+
+    def test_account_without_role_group_has_no_access(self):
+        self.supervisor.groups.clear()
+        self.client.force_authenticate(self.supervisor)
+        self.assertEqual(self.client.get("/api/categories/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get("/api/menu/").data["items"], [])
+        profile = self.client.get("/api/auth/me/").data
+        self.assertIsNone(profile["role"])
+        self.assertEqual(profile["role_label"], "")
+
+    def test_role_update_replaces_role_group_and_keeps_others(self):
+        self.user.groups.add(Group.objects.create(name="Sucursal Norte"))
+        self.client.force_authenticate(self.supervisor)
+        response = self.client.patch(f"/api/users/{self.user.pk}/", {"role": "technician"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual((response.data["role"], response.data["role_label"]), ("technician", "Técnico"))
+        self.assertEqual(
+            set(self.user.groups.values_list("name", flat=True)), {"Sucursal Norte", "Técnico"}
+        )
+
+    def test_invalid_or_own_role_change_is_rejected(self):
+        self.client.force_authenticate(self.supervisor)
+        for account, role in ((self.user, "jefe"), (self.supervisor, "user")):
+            response = self.client.patch(f"/api/users/{account.pk}/", {"role": role}, format="json")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn("role", response.data)
+
+    def test_created_account_defaults_to_user_role(self):
+        self.client.force_authenticate(self.supervisor)
+        payload = {"email": "nuevo@test.local", "username": "nuevo", "password": PASSWORD}
+        response = self.client.post("/api/users/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["role"], Role.USER)
+
+    def test_filter_and_order_by_role(self):
+        self.client.force_authenticate(self.supervisor)
+        filtered = self.client.get("/api/users/", {"role": "technician"}).data["results"]
+        self.assertEqual([item["email"] for item in filtered], ["tecnico@test.local"])
+        for ordering, expected in (
+            ("role", ["supervisor", "technician", "user"]),
+            ("-role", ["user", "technician", "supervisor"]),
+        ):
+            results = self.client.get("/api/users/", {"ordering": ordering}).data["results"]
+            self.assertEqual([item["role"] for item in results], expected)
+
+    @override_settings(
+        STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
+    )
+    def test_admin_shows_groups_and_defaults_to_user_role(self):
+        admin = User.objects.create_superuser("raiz", "raiz@test.local", PASSWORD)
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(reverse("admin:accounts_user_changelist")), "Técnico")
+        self.assertEqual(
+            self.client.get(reverse("admin:accounts_user_change", args=[self.user.pk])).status_code, 200
+        )
+        data = {"email": "panel@test.local", "username": "panel", "password1": PASSWORD, "password2": PASSWORD}
+        response = self.client.post(reverse("admin:accounts_user_add"), data)
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        self.assertEqual(User.objects.get(username="panel").role, Role.USER)

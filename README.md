@@ -48,6 +48,18 @@ curl -X POST http://localhost:8000/api/auth/login/ -H "Content-Type: application
 | GET | /api/health/ |
 | GET | /static/brand/ |
 
+## Roles
+
+Los roles son grupos de Django. La API los identifica con el código del campo `role`.
+
+| Código en la API | Grupo de Django |
+|---|---|
+| user | Usuario |
+| technician | Técnico |
+| supervisor | Supervisor |
+
+Si una cuenta está en varios grupos, se aplica el rol de mayor jerarquía. Sin ninguno de estos grupos, no tiene acceso a los módulos.
+
 ## Pruebas
 
 ```bash

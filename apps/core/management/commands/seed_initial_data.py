@@ -9,7 +9,7 @@ from config.environment import Environment
 
 
 class InitialDataSeeder:
-    """Crea las cuentas y categorías iniciales sin duplicar las que ya existen."""
+    """Crea los grupos de roles, las cuentas y las categorías iniciales sin duplicar las que ya existen."""
 
     DEFAULT_CATEGORIES = (
         ("Equipos", "Computadoras, monitores, teclados y otros equipos de trabajo."),
@@ -27,6 +27,7 @@ class InitialDataSeeder:
     def run(self):
         """Ejecuta la carga completa dentro de una transacción."""
         with transaction.atomic():
+            Role.ensure_groups()
             supervisor = self.seed_supervisor()
             if self.env.get_bool("SEED_DEMO_USERS", False):
                 self.seed_demo_users()

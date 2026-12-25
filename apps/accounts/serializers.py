@@ -1,5 +1,6 @@
 from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -39,7 +40,8 @@ class UserSerializer(serializers.ModelSerializer):
     """Datos públicos de una cuenta."""
 
     full_name = serializers.CharField(read_only=True)
-    role_label = serializers.CharField(source="get_role_display", read_only=True)
+    role = serializers.CharField(read_only=True)
+    role_label = serializers.CharField(read_only=True)
 
     class Meta:
         model = User
@@ -79,6 +81,7 @@ class ProfileSerializer(UserSerializer):
 class UserCreateSerializer(EmailNormalizationMixin, PasswordPolicyMixin, serializers.ModelSerializer):
     """Datos para que un supervisor cree una cuenta con cualquier rol."""
 
+    role = serializers.ChoiceField(choices=Role.choices, required=False)
     password = serializers.CharField(write_only=True, trim_whitespace=False, style={"input_type": "password"})
 
     class Meta:
@@ -87,7 +90,7 @@ class UserCreateSerializer(EmailNormalizationMixin, PasswordPolicyMixin, seriali
         read_only_fields = ("id",)
 
     def validate(self, attrs):
-        candidate = User(**{key: value for key, value in attrs.items() if key != "password"})
+        candidate = User(**{key: value for key, value in attrs.items() if key not in ("password", "role")})
         self.check_password_strength(attrs["password"], candidate)
         return attrs
 
@@ -102,6 +105,8 @@ class UserCreateSerializer(EmailNormalizationMixin, PasswordPolicyMixin, seriali
 class UserUpdateSerializer(EmailNormalizationMixin, serializers.ModelSerializer):
     """Datos que un supervisor puede cambiar en una cuenta existente."""
 
+    role = serializers.ChoiceField(choices=Role.choices, required=False)
+
     class Meta:
         model = User
         fields = ("id", "email", "username", "first_name", "last_name", "role", "is_active")
@@ -115,6 +120,14 @@ class UserUpdateSerializer(EmailNormalizationMixin, serializers.ModelSerializer)
             if attrs.get("is_active", True) is False:
                 raise serializers.ValidationError({"is_active": "No puedes desactivar tu propia cuenta."})
         return attrs
+
+    def update(self, instance, validated_data):
+        role = validated_data.pop("role", None)
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            if role is not None:
+                instance.assign_role(role)
+        return instance
 
     def to_representation(self, instance):
         return UserSerializer(instance, context=self.context).data

@@ -65,16 +65,16 @@ class RoleMenuBuilder:
     )
 
     def __init__(self, user):
-        self.user = user
+        self.role = user.role
 
     def items(self):
         """Devuelve las opciones visibles para el rol de la persona."""
-        return [item for item in self.ITEMS if self.user.role in item.roles]
+        return [item for item in self.ITEMS if self.role in item.roles]
 
     def build(self):
         """Devuelve el menú completo con el rol de la persona."""
         return {
-            "role": self.user.role,
-            "role_label": self.user.get_role_display(),
+            "role": self.role,
+            "role_label": self.role.label if self.role else "",
             "items": [item.to_dict() for item in self.items()],
         }
